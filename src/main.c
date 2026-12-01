@@ -3,6 +3,35 @@
 #define GPIOA_BASE 0x40010800UL // GPIOA Base Address (general purpose input-output)
 #define ADC1_BASE 0x40012400UL // ADC Base Address (analog to digital)
 #define RCC_BASE 0x40021000UL // RCC Base Address (reset and clock control)
+#define NVIC_BASE 0xE000E100UL // NVIC Base Address (interrupts)
+
+volatile uint32_t adc_value;
+
+void LED13_off () {
+  // LED TEST //
+  volatile uint32_t *RCC_APB2ENR = (volatile uint32_t *)(RCC_BASE + 0x18UL); // RCC APB2 Enable Address
+  *RCC_APB2ENR |= (1U << 4); // Set bit 4 to 1
+  
+  volatile uint32_t *GPIOC_CRH = (volatile uint32_t *)(GPIOC_BASE + 0x04UL);// GPIOC Config Reg High
+  *GPIOC_CRH &= ~(0xFU << 20); // Set bits 20-23 to 0000
+  *GPIOC_CRH |= (0x1U << 20); // Set bits 20-23 to 0001
+
+  volatile uint32_t *GPIOC_ODR = (volatile uint32_t *)(GPIOC_BASE + 0x0CUL);// GPIOC Output Data Reg
+  *GPIOC_ODR |= 1U << 13; // Set bit 13 to 1
+}
+
+void LED13_on () {
+  // LED TEST //
+  volatile uint32_t *RCC_APB2ENR = (volatile uint32_t *)(RCC_BASE + 0x18UL); // RCC APB2 Enable Address
+  *RCC_APB2ENR |= (1U << 4); // Set bit 4 to 1
+  
+  volatile uint32_t *GPIOC_CRH = (volatile uint32_t *)(GPIOC_BASE + 0x04UL);// GPIOC Config Reg High
+  *GPIOC_CRH &= ~(0xFU << 20); // Set bits 20-23 to 0000
+  *GPIOC_CRH |= (0x1U << 20); // Set bits 20-23 to 0001
+
+  volatile uint32_t *GPIOC_ODR = (volatile uint32_t *)(GPIOC_BASE + 0x0CUL);// GPIOC Output Data Reg
+  *GPIOC_ODR &= ~(1U << 13); // Set bit 13 to 0
+}
 
 void ADC1_init () {
   volatile uint32_t *RCC_APB2ENR = (volatile uint32_t *)(RCC_BASE + 0x18UL); // RCC APB2 Enable Address
@@ -51,30 +80,19 @@ void ADC1_start_conv () {
   *ADC1_CR2 |= (1U << 22); // Start conversion
 }
 
-void LED13_off () {
-  // LED TEST //
-  volatile uint32_t *RCC_APB2ENR = (volatile uint32_t *)(RCC_BASE + 0x18UL); // RCC APB2 Enable Address
-  *RCC_APB2ENR |= (1U << 4); // Set bit 4 to 1
-  
-  volatile uint32_t *GPIOC_CRH = (volatile uint32_t *)(GPIOC_BASE + 0x04UL);// GPIOC Config Reg High
-  *GPIOC_CRH &= ~(0xFU << 20); // Set bits 20-23 to 0000
-  *GPIOC_CRH |= (0x1U << 20); // Set bits 20-23 to 0001
+void ADC1_interrupt_init () {
+  volatile uint32_t *ADC1_CR1 = (volatile uint32_t *)(ADC1_BASE + 0x04UL); // ADC1 CR1 Address
+  *ADC1_CR1 |= (1U << 5); // Enable ADC1 & 2 interrupt
 
-  volatile uint32_t *GPIOC_ODR = (volatile uint32_t *)(GPIOC_BASE + 0x0CUL);// GPIOC Output Data Reg
-  *GPIOC_ODR |= 1U << 13; // Set bit 13 to 1
+  volatile uint32_t *NVIC_ISER0 = (volatile uint32_t *)(NVIC_BASE + 0x00UL); // NVIC ISER1 Address
+  *NVIC_ISER0 |= (1U << 18); // Enable ADC1 & 2 interrupt vector
 }
 
-void LED13_on () {
-  // LED TEST //
-  volatile uint32_t *RCC_APB2ENR = (volatile uint32_t *)(RCC_BASE + 0x18UL); // RCC APB2 Enable Address
-  *RCC_APB2ENR |= (1U << 4); // Set bit 4 to 1
-  
-  volatile uint32_t *GPIOC_CRH = (volatile uint32_t *)(GPIOC_BASE + 0x04UL);// GPIOC Config Reg High
-  *GPIOC_CRH &= ~(0xFU << 20); // Set bits 20-23 to 0000
-  *GPIOC_CRH |= (0x1U << 20); // Set bits 20-23 to 0001
+void ADC1_2_IRQHandler () {
+  volatile uint32_t *ADC1_DR = (volatile uint32_t *)(ADC1_BASE + 0x4CUL); // ADC1 DR Address
 
-  volatile uint32_t *GPIOC_ODR = (volatile uint32_t *)(GPIOC_BASE + 0x0CUL);// GPIOC Output Data Reg
-  *GPIOC_ODR &= ~(1U << 13); // Set bit 13 to 0
+  adc_value = *ADC1_DR;
+
 }
 
 int main(void) {
@@ -86,16 +104,14 @@ int main(void) {
   LED13_on();
 
   // CONVERSION TEST
-  volatile uint32_t *ADC1_SR = (volatile uint32_t *)(ADC1_BASE + 0x0UL); // ADC1 SR Address
 
   ADC1_init();
 
+  ADC1_interrupt_init();
+
   ADC1_start_conv();
 
-  while (!(*ADC1_SR & (1U << 1))) {
-    // Still converting
+  while (1) {
+    // wait until an interrupt occurs
   }
-
-  volatile uint32_t *ADC1_DR = (volatile uint32_t *)(ADC1_BASE + 0x4CUL); // ADC1 DR Address
-  uint32_t adc_value = *ADC1_DR;
 }
