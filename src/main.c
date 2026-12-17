@@ -7,10 +7,12 @@
 #define RCC_BASE 0x40021000UL // RCC Base Address (reset and clock control)
 #define NVIC_BASE 0xE000E100UL // NVIC Base Address (interrupts)
 #define TIM2_BASE 0x40000000UL // TIM2 Base Address (timer 2)
+#define DMA_BASE 0x40020000UL // DMA Base Address (direct memory access)
 
 //-- RCC Addresses --//
 #define RCC_APB2ENR (volatile uint32_t *)(RCC_BASE + 0x18UL)
 #define RCC_APB1ENR (volatile uint32_t *)(RCC_BASE + 0x1CUL)
+#define RCC_AHBENR (volatile uint32_t *)(RCC_BASE + 0x14UL)
 
 //-- GPIOA Addresses --//
 #define GPIOA_CRL (volatile uint32_t *)(GPIOA_BASE + 0x00UL)
@@ -38,7 +40,13 @@
 #define TIM2_PSC (volatile uint32_t *)(TIM2_BASE + 0x28UL)
 #define TIM2_ARR (volatile uint32_t *)(TIM2_BASE + 0x2CUL)
 
-volatile uint32_t adc_value;
+//-- DMA Addersses --//
+#define DMA_CCR1 (volatile uint32_t *)(DMA_BASE + 0x08UL)
+#define DMA_CNDTR1 (volatile uint32_t *)(DMA_BASE + 0x0CUL)
+#define DMA_CPAR1 (volatile uint32_t *)(DMA_BASE + 0x10UL)
+#define DMA_CMAR1 (volatile uint32_t *)(DMA_BASE + 0x14UL)
+
+volatile uint16_t adc_values[2];
 
 //-- LED13 FUNCTIONS --//
 
@@ -75,8 +83,9 @@ void ADC1_init () {
   // Enable port A clock
   *RCC_APB2ENR |= (1U << 2);
 
-  // Set MODE to input and CNF to analog
+  // Set MODE to input and CNF to analog for A0 & A1
   *GPIOA_CRL &= ~(0xFU << 0);
+  *GPIOA_CRL &= ~(0xFU << 4);
   
   //-- ADC CONFIGURATION --//
 
@@ -86,15 +95,30 @@ void ADC1_init () {
   // Wake up the ADC peripheral
   *ADC1_CR2 |= (1U << 0);
 
-  // Set amount of conversions to 1
+  // Enable Scan mode
+  *ADC1_CR1 |= (1U << 8);
+
+  // Enable the DMA mode
+  *ADC1_CR2 |= (1U << 8);
+
+  // Set amount of conversions to 2
   *ADC1_SQR1 &= ~(0xFU << 20);
+  *ADC1_SQR1 |= (1U << 20);
 
   // Select Channel 0 as Rank 1
   *ADC1_SQR3 &= ~(0x1FU << 0);
 
-  // Set sample time to 55.5 cycles
+  // Select Channel 1 as Rank 2
+  *ADC1_SQR3 &= ~(0x1FU << 5);
+  *ADC1_SQR3 |= (1U << 5);
+
+  // Set sample time of Channel 0 to 55.5 cycles
   *ADC1_SMPR2 &= ~(0x7U << 0);
   *ADC1_SMPR2 |= (0x5U << 0);
+
+  // Set sample time of Channel 1 to 55.5 cycles
+  *ADC1_SMPR2 &= ~(0x7U << 3);
+  *ADC1_SMPR2 |= (0x5U << 3);
 
   //-- CALIBRATION --//
 
@@ -129,28 +153,11 @@ void ADC1_init () {
   *ADC1_CR2 |= (0x7U << 17);
 }
 
-void ADC1_interrupt_init () {
-  //-- ADC1 INTERRUPT CONFIGURATION --//
-
-  // Enable ADC1 & 2 interrupt
-  *ADC1_CR1 |= (1U << 5);
-
-  // Enable ADC1 & 2 interrupt vector
-  *NVIC_ISER0 = (1U << 18);
-}
-
 void ADC1_start_conv () {
   //-- ADC1 CONTROL --//
 
   // Start conversion
   *ADC1_CR2 |= (1U << 22);
-}
-
-void ADC1_2_IRQHandler () {
-  //-- ADC1 & 2 INTERRUPT HANDLER --//
-
-  // Store the ADC result in adc_value
-  adc_value = *ADC1_DR;
 }
 
 //-- TIM2 FUNCTIONS --//
@@ -200,11 +207,69 @@ void TIM2_start_counter () {
 void TIM2_IRQHandler () {
   //-- TIM2 INTERRUPT HANDLER --//
 
-  // Clear the UEV
+  // Clear the Update Interrupt Flag
   *TIM2_SR = ~(1U << 0);
 
   // Start ADC1 conversion
   ADC1_start_conv();
+}
+
+void DMA_init () {
+  //-- DMA CONFIGURATION --//
+
+  // Enable DMA peripheral clock
+  *RCC_AHBENR |= (1U << 0);
+
+  // Set-up address FROM ADC1
+  *DMA_CPAR1 = (uint32_t)ADC1_DR;
+
+  // Set-up addres TO memory
+  *DMA_CMAR1 = (uint32_t)&adc_values[0];
+
+  // Set-up number of data transfers
+  *DMA_CNDTR1 = 2;
+
+  // Set-up priority levels
+  *DMA_CCR1 &= ~(0x3U << 12);
+  *DMA_CCR1 |= (0x2U << 12);
+
+  // Set-up direction from peripheral,
+  // Enable circular mode,
+  // Disable peripheral increment mode,
+  // Enable memory increment mode,
+  // Set-up peripheral and memory size as 16-bits
+  *DMA_CCR1 &= ~(0xFFU << 4);
+  *DMA_CCR1 |= (0x5AU << 4);
+
+  // Enable DMA channel 1
+  *DMA_CCR1 |= (1U << 0);
+}
+
+//-- FSM STATES --/
+
+void OFF () {
+  // Pseudocode
+
+  // Will get called
+  // Do nothing/Turn off PWM
+}
+
+void AUTO () {
+  // Pseudocode
+
+  // Will get called
+  // Read temp sensor ADC value
+  // Output PWM accordingly
+
+}
+
+void MANUAL () {
+  //Pseudocode
+
+  // Will get called
+  // Read potentiometer ADC value
+  // Output PWM accordingly
+
 }
 
 //-- MAIN FUNCTION --//
@@ -214,20 +279,16 @@ int main(void) {
   //-- LED TEST --//
 
   LED13_init();
-
   LED13_off();
-
   LED13_on();
 
   //-- CONVERSION TEST --//
 
-  // ADC1 Init
+  // Initializations
   ADC1_init();
-  ADC1_interrupt_init();
-
-  // TIM2 Init
   TIM2_init ();
   TIM2_interrupt_init ();
+  DMA_init ();
 
   // Start TIM2
   TIM2_start_counter ();
